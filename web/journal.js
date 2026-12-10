@@ -1,7 +1,7 @@
 import { button,clock,el,label,pick,status,table } from './elements.js';
 import { params,read } from './channel.js';
 
-const events={ reserve:'预约',cancel:'取消',admit:'入场',return:'归还',alert:'开放调整',tick:'现场时钟' };
+const events={ reserve:'预约',move:'改约',cancel:'取消',admit:'入场',return:'归还',alert:'开放调整',tick:'现场时钟' };
 const stations={ visitor:'访客',entry:'入场岗',return:'归还岗',control:'运营岗' };
 export async function browse(root,version,signal,id) {
   const area=el('div');

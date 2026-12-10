@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { routes } from '../trail/catalog.js';
-import { checkEntry,checkReserve,nextStatus } from '../trail/availability.js';
+import { checkEntry,checkMove,checkReserve,nextStatus } from '../trail/availability.js';
 import { integer,lookup,token,verify,words } from '../trail/guards.js';
 
 export const digest=value => createHash('sha256').update(value).digest('hex');
@@ -23,6 +23,12 @@ function reserve(state,raw) {
   };
   state.groups[id]=group;
   return group;
+}
+function move(state,raw) {
+  const group=owned(state,raw.id,raw.proof);
+  checkMove(state,group,raw);
+  state.groups[group.id]={ ...group,slot:raw.slot,moved:raw.minute };
+  return state.groups[group.id];
 }
 function cancel(state,raw) {
   const group=owned(state,raw.id,raw.proof);
@@ -67,7 +73,7 @@ function tick(state,raw) {
   verify(raw.station === 'control','station','仅运营岗可推进演练时钟',403);
   return { route:null,id:null,phase:'clock',people:0 };
 }
-const handlers={ reserve,cancel,admit,return:returnGroup,alert,tick };
+const handlers={ reserve,move,cancel,admit,return:returnGroup,alert,tick };
 
 export function transition(before,raw) {
   verify(raw.sequence === before.sequence,'stale','现场状态已更新，请刷新',409,{ sequence:before.sequence });

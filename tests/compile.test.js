@@ -13,7 +13,7 @@ test('真实构建依赖图与输出文件对应，冷开不载运营、核验�
   const first=initialGraph(split.scripts,split.entry);
   const source=first.flatMap(row => row.sources);
   assert.ok(source.includes('web/book.js'));
-  for (const page of ['notice','gate','control','reconcile','chart','pending','journal']) {
+  for (const page of ['notice','change','gate','control','reconcile','chart','pending','journal']) {
     assert.equal(source.includes('web/'+page+'.js'),false);
     assert.ok(split.scripts.some(row => row.sources.includes('web/'+page+'.js')));
     assert.ok(single.scripts[0].sources.includes('web/'+page+'.js'));

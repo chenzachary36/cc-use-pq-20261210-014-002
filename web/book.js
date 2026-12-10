@@ -62,12 +62,26 @@ function reservePanel(data,route,send,signal) {
 }
 function ticket(data,identity,send,clear,signal) {
   const controls=[];
+  const change=el('div');
   if (data.phase === 'held') {
     const cancel=button('取消预约');
     cancel.addEventListener('click',() => send({
       action:'cancel',id:data.id,proof:identity.proof,minute:data.minute,sequence:data.sequence,
     }));
     controls.push(cancel);
+    const move=button('尝试改到较晚场次');
+    move.addEventListener('click',async() => {
+      move.disabled=true;
+      try {
+        const { showChange }=await import('./change.js');
+        if (signal.aborted) return;
+        await showChange(move,change,identity,send,signal);
+      } catch (error) {
+        if (!signal.aborted) change.replaceChildren(status(error.message,true));
+        move.disabled=false;
+      }
+    });
+    controls.push(move);
   }
   if (['cancelled','expired','returned'].includes(data.phase)) {
     const another=button('开始新预约');
@@ -87,10 +101,12 @@ function ticket(data,identity,send,clear,signal) {
     } finally { open.disabled=false; }
   });
   return panel(el('h2',{},data.status),el('p',{},data.contact+' · '+data.id+' · '+data.title),
+    el('p',{'data-slot':data.slot},'当前场次 '+clock(data.window.start)+' 至 '+clock(data.window.last)+' 放行，'
+      +clock(data.window.end)+' 前归还。'),
     metric([['人数',data.people],['最晚放行',clock(data.window.last)],['约定归还',clock(data.window.end)],
       ['实际入场',clock(data.admitted)],['实际归还',clock(data.returned)]]),
     data.closed ? el('p',{ class:'notice' },'步道暂缓开放。'+data.notice) : null,
-    el('div',{ class:'row' },controls,open),notice);
+    el('div',{ class:'row' },controls,open),notice,change);
 }
 export async function book(root,signal) {
   let identity=credential();

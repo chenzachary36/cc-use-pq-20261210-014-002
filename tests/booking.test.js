@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choices,headcount,minutes,nextStatus } from '../trail/availability.js';
+import { choices,headcount,minutes,moveOptions,nextStatus } from '../trail/availability.js';
 import { routes,slotOf,schedule } from '../trail/catalog.js';
 import { empty,transition } from '../station/operations.js';
 import { desk,visitor,home } from '../station/views.js';
@@ -162,4 +162,85 @@ test('更新在克隆状态办理, 冲突和无效时钟不污染已冻结内容
   assert.throws(() => transition(applied.state,{ action:'tick',station:'entry',minute:511,sequence:2 }),{ code:'station' });
   assert.equal(applied.state.minute,510);
   assert.deepEqual(empty().groups,{});
+});
+
+test('持有原凭证的团体可改到较晚场次，确认后沿用原预约号并释放原场名额',() => {
+  const session=scenario();
+  const id=session.reserve('ridge','early',6);
+  const other=session.reserve('ridge','late',6);
+  const before=visitor(session.state(),id,session.proof(id));
+  assert.equal(before.slot,'early');
+  assert.equal(before.phase,'held');
+  assert.equal('slots' in before,false);
+  assert.equal('remaining' in JSON.parse(JSON.stringify(before)),false);
+  const options=moveOptions(session.state(),session.state().groups[id]);
+  assert.equal(options.id,id);
+  assert.deepEqual(options.slots.map(row => [row.id,row.remaining,row.available]),[['late',2,false]]);
+  session.reject('move',{ id,slot:'late',proof:session.proof(id),minute:420 },'capacity',409);
+  assert.equal(session.state().groups[id].slot,'early');
+  assert.equal(headcount(session.state(),'ridge','early').waiting,6);
+  session.reject('move',{ id,slot:'early',proof:session.proof(id),minute:420 },'slot');
+  session.reject('move',{ id,slot:'missing',proof:session.proof(id),minute:420 },'slot');
+  session.reject('move',{ id,slot:'late',proof:session.proof(other),minute:420 },'proof',403);
+  session.step('cancel',{ id:other,proof:session.proof(other),minute:420 });
+  assert.deepEqual(moveOptions(session.state(),session.state().groups[id]).slots
+    .map(row => [row.id,row.remaining,row.available]),[['late',8,true]]);
+  const receipt=session.move(id,'late',420);
+  assert.equal(receipt.id,id);
+  assert.equal(session.state().groups[id].id,id);
+  assert.equal(session.state().groups[id].slot,'late');
+  assert.equal(session.state().groups[id].moved,420);
+  assert.equal(headcount(session.state(),'ridge','early').waiting,0);
+  assert.equal(headcount(session.state(),'ridge','late').waiting,6);
+  assert.equal(visitor(session.state(),id,session.proof(id)).slot,'late');
+  assert.equal(visitor(session.state(),id,session.proof(id)).phase,'held');
+  assert.equal(visitor(session.state(),id,session.proof(id)).window.start,720);
+  session.reject('admit',{ id,station:'entry',people:6,note:'旧时段页面',minute:510 },'window',409);
+  session.admit(id,720);
+  assert.equal(visitor(session.state(),id,session.proof(id)).phase,'inside');
+});
+
+test('改约未办妥且原预约仍有效时照常可办，原预约入场后目标场不再计入',() => {
+  const session=scenario();
+  const id=session.reserve('ridge','early',4);
+  const rival=session.reserve('ridge','late',4);
+  assert.equal(moveOptions(session.state(),session.state().groups[id]).slots[0].available,true);
+  session.admit(id,510);
+  assert.equal(nextStatus(session.state().groups[id],600),'inside');
+  session.reject('move',{ id,slot:'late',proof:session.proof(id),minute:600 },'phase',409);
+  session.tick(720);
+  assert.deepEqual(headcount(session.state(),'ridge','late'),{ waiting:4,onTrail:4,remaining:0 });
+  assert.equal(moveOptions(session.state(),session.state().groups[rival]).slots.length,0);
+  session.reject('reserve',{ route:'ridge',slot:'late',people:1,youngest:20,confirmed:true,
+    contact:'临时团',proof:'valid-visitor-token',minute:720 },'capacity',409);
+});
+
+test('步道关闭、原场过期或已入场时都不再接受改约',() => {
+  const session=scenario();
+  const closed=session.reserve('fern','early',2);
+  session.alert('fern',true,430);
+  assert.throws(() => moveOptions(session.state(),session.state().groups[closed]),{ code:'closure',status:409 });
+  session.reject('move',{ id:closed,slot:'late',proof:session.proof(closed),minute:430 },'closure',409);
+  session.alert('fern',false,440);
+  session.tick(541);
+  assert.throws(() => moveOptions(session.state(),session.state().groups[closed]),{ code:'phase',status:409 });
+  session.reject('move',{ id:closed,slot:'late',proof:session.proof(closed),minute:541 },'phase',409);
+});
+
+test('两个团争后场最后一个位置只有一队改约成功，另一队保留原场',() => {
+  const session=scenario();
+  const first=session.reserve('ridge','early',1);
+  const second=session.reserve('ridge','early',1);
+  session.reserve('ridge','late',6);
+  session.reserve('ridge','late',1);
+  const options=moveOptions(session.state(),session.state().groups[first]);
+  assert.deepEqual(options.slots.map(row => [row.id,row.remaining,row.available]),[['late',1,true]]);
+  session.move(first,'late',420);
+  assert.equal(session.state().groups[first].slot,'late');
+  assert.equal(session.state().groups[second].slot,'early');
+  session.reject('move',{ id:second,slot:'late',proof:session.proof(second),minute:421 },'capacity',409);
+  assert.equal(session.state().groups[second].slot,'early');
+  assert.equal(visitor(session.state(),second,session.proof(second)).status,'预约有效');
+  assert.deepEqual(headcount(session.state(),'ridge','late'),{ waiting:8,onTrail:0,remaining:0 });
+  assert.deepEqual(headcount(session.state(),'ridge','early'),{ waiting:1,onTrail:0,remaining:7 });
 });

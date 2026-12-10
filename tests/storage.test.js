@@ -66,3 +66,30 @@ test('两个现场连接争用最后两席，失效的预约及未通过校验�
     other.close();
   }
 });
+
+test('两个团体同时改约同一后场，只有一个拿到版本与名额',t => {
+  const file=slot(t);
+  const first=openStore(file);
+  const other=openStore(file);
+  try {
+    first.accept('move-test-one',{ ...reserve,people:3,proof:'move-proof-a' });
+    first.accept('move-test-two',{ action:'reserve',route:'ridge',slot:'early',people:5,youngest:20,
+      proof:'move-proof-b',contact:'第二团',confirmed:true,sequence:1,minute:420 });
+    first.accept('move-test-three',{ action:'reserve',route:'ridge',slot:'late',people:5,youngest:20,
+      proof:'move-proof-c',contact:'后场团',confirmed:true,sequence:2,minute:420 });
+    const base={ action:'move',slot:'late',proof:'move-proof-a',minute:430 };
+    const a=other.accept('move-test-four',{ ...base,id:'T0001',sequence:3 });
+    assert.equal(a.receipt.id,'T0001');
+    assert.throws(() => other.accept('move-test-five',{ action:'move',slot:'late',proof:'move-proof-b',
+      id:'T0002',minute:430,sequence:3 }),{ code:'stale',status:409 });
+    assert.throws(() => other.accept('move-test-five',{ action:'move',slot:'late',proof:'move-proof-b',
+      id:'T0002',minute:430,sequence:4 }),{ code:'capacity',status:409 });
+    const live=first.latest();
+    assert.equal(live.groups.T0001.slot,'late');
+    assert.equal(live.groups.T0002.slot,'early');
+    assert.equal(overview(live).totals.held,13);
+  } finally {
+    first.close();
+    other.close();
+  }
+});

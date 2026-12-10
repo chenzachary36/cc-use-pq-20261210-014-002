@@ -107,3 +107,43 @@ test('HTTP 输入解析、拒绝与资源缓存合同',async t => {
   const sheet=await send('/style.css');
   assert.equal(sheet.headers.get('content-type'),'text/css; charset=utf-8');
 });
+
+test('改约走原凭证与版次，只查原预约的正文保持精简，展开选项才发各场余位',async t => {
+  const { send,get }=await setup(t);
+  const create=await expect(await send('/api/operate',post(base)),201);
+  const headers={ 'X-Visit-Proof':base.proof };
+  const plain=await send('/api/visitor?id='+create.id,{ headers });
+  assert.equal(plain.status,200);
+  const text=await plain.text();
+  assert.ok(Buffer.byteLength(text) <= 14*1024,'visitor body '+Buffer.byteLength(text));
+  const current=JSON.parse(text);
+  assert.equal(current.slot,'early');
+  assert.equal(current.status,'预约有效');
+  assert.equal(current.window.start,510);
+  assert.equal(current.window.last,570);
+  assert.equal('slots' in current,false);
+  assert.equal(current.route,'ridge');
+  await get('change-options?id='+create.id,403,'proof');
+  const options=await (await send('/api/change-options?id='+create.id,{ headers })).json();
+  assert.deepEqual(options.slots.map(row => [row.id,row.remaining,row.available]),[['late',8,true]]);
+  assert.equal(text.includes('remaining'),false);
+  assert.ok(JSON.stringify(options).includes('remaining'));
+  const moved=await send('/api/operate',post({ action:'move',id:create.id,proof:base.proof,slot:'late',
+    minute:430,sequence:1 },'http-move-one'));
+  const receipt=await expect(moved,201);
+  assert.equal(receipt.id,create.id);
+  await get('visitor?id='+create.id,403,'proof');
+  const withProof=await send('/api/visitor?id='+create.id,{ headers });
+  const updated=await withProof.json();
+  assert.equal(updated.id,create.id);
+  assert.equal(updated.slot,'late');
+  assert.equal(updated.window.start,720);
+  assert.equal(updated.window.last,780);
+  assert.equal((await get('home')).routes.find(row => row.id === 'ridge').slots[0].remaining,8);
+  const contest=await send('/api/operate',post({ action:'reserve',route:'ridge','slot':'late',people:1,
+    youngest:20,proof:'http-visit-proof-two',contact:'后到团',confirmed:true,minute:430,sequence:2 },'http-move-two'));
+  assert.equal(contest.status,201);
+  const plainVisitor=await (await send('/api/visitor?id=T0002',
+    { headers:{ 'X-Visit-Proof':'http-visit-proof-two' } })).text();
+  assert.ok(Buffer.byteLength(plainVisitor) <= 14*1024);
+});

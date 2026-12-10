@@ -19,8 +19,8 @@ export function isClosed(state,route) {
   lookup(routes,route,'步道');
   return state.closures[route]?.closed ?? false;
 }
-export function headcount(state,route,slot,at=state.minute) {
-  const all=Object.values(state.groups);
+export function headcount(state,route,slot,at=state.minute,except=null) {
+  const all=Object.values(state.groups).filter(group => group.id !== except);
   const relevant=all.filter(group => group.route === route);
   const held=relevant.filter(group => group.slot === slot && currentHold(group,at));
   const inside=relevant.filter(group => group.phase === 'inside');
@@ -39,6 +39,31 @@ export function choices(state) {
       })),
     };
   });
+}
+// The visitor asks to see change options: only then are per-slot balances sent.
+export function moveOptions(state,group) {
+  const route=routes[group.route];
+  const closed=isClosed(state,group.route);
+  verify(!closed,'closure','步道暂缓开放，暂不能改约',409);
+  verify(nextStatus(group,state.minute) === 'held','phase','原预约已不能改约',409);
+  const from=slotOf(group.route,group.slot);
+  const slots=route.slots
+    .filter(slot => slot.start > from.start)
+    .map(slot => {
+      const timing=minutes(slot,state.minute);
+      const now=headcount(state,group.route,slot.id,state.minute,group.id);
+      return {
+        id:slot.id,start:slot.start,last:slot.last,end:slot.end,
+        remaining:now.remaining,
+        available:!closed && timing.reservable && now.remaining >= group.people,
+      };
+    });
+  return {
+    sequence:state.sequence,minute:state.minute,
+    id:group.id,route:group.route,title:route.title,people:group.people,
+    from:{ id:from.id,start:from.start,last:from.last,end:from.end },
+    slots,
+  };
 }
 export function checkReserve(state,raw) {
   const route=lookup(routes,raw.route,'步道');
@@ -63,4 +88,16 @@ export function checkEntry(state,group,at) {
 export function nextStatus(group,at) {
   if (group.phase === 'held' && !currentHold(group,at)) return 'expired';
   return group.phase;
+}
+// A group holding a valid ticket may move to another slot of the same route.
+// The original slot stays untouched until the move is confirmed in one transaction.
+export function checkMove(state,group,raw) {
+  const from=slotOf(group.route,group.slot);
+  const slot=slotOf(group.route,raw.slot);
+  verify(slot && slot.start > from.start,'slot','请选择本步道较晚的场次',422);
+  verify(nextStatus(group,raw.minute) === 'held','phase','原预约已不能改约',409);
+  verify(!isClosed(state,group.route),'closure','步道暂缓开放，暂不能改约',409);
+  verify(minutes(slot,raw.minute).reservable,'late','目标时段已不能预约',409);
+  const now=headcount(state,group.route,raw.slot,raw.minute,group.id);
+  verify(group.people <= now.remaining,'capacity','目标时段剩余名额不足',409,now);
 }

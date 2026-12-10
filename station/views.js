@@ -1,5 +1,5 @@
 import { routes,labels,slotOf } from '../trail/catalog.js';
-import { choices,isClosed,nextStatus } from '../trail/availability.js';
+import { choices,isClosed,moveOptions,nextStatus } from '../trail/availability.js';
 import { entryReadiness,returnReadiness } from './checkpoint.js';
 import { owned } from './operations.js';
 import { integer,lookup } from '../trail/guards.js';
@@ -19,6 +19,8 @@ function basic(group,at) {
 export function home(state) {
   return { sequence:state.sequence,minute:state.minute,routes:choices(state) };
 }
+// The default visitor projection stays small: the current booking is enough.
+// Per-slot balances only travel through changeOptions after the visitor asks.
 export function visitor(state,id,proof) {
   const group=owned(state,id,proof);
   return {
@@ -26,6 +28,10 @@ export function visitor(state,id,proof) {
     closed:isClosed(state,group.route),notice:state.closures[group.route]?.reason ?? null,
     contact:group.contact,
   };
+}
+export function changeOptions(state,id,proof) {
+  const group=owned(state,id,proof);
+  return moveOptions(state,group);
 }
 export function desk(state,mode) {
   const groups=Object.values(state.groups).map(group => ({

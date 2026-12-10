@@ -24,6 +24,9 @@ export function scenario() {
   function returned(id,minute,reason='normal') {
     return step('return',{ id,minute,people:snapshot.groups[id].people,station:'return',note:'全员归还确认',reason });
   }
+  function move(id,slot,minute=snapshot.minute) {
+    return step('move',{ id,slot,proof:proofs.get(id),minute });
+  }
   function tick(minute) {
     return step('tick',{ minute,station:'control' });
   }
@@ -35,5 +38,5 @@ export function scenario() {
     assert.throws(() => step(action,fields),error => error.code === code && (!status || error.status === status));
     assert.equal(snapshot,prior);
   }
-  return { state:() => snapshot,proof:id => proofs.get(id),reserve,admit,returned,tick,alert,step,body,reject };
+  return { state:() => snapshot,proof:id => proofs.get(id),reserve,admit,returned,move,tick,alert,step,body,reject };
 }
